@@ -9,8 +9,8 @@
         "@sudobility/components": "^5.3.79",
         "@sudobility/design": "^1.1.72",
         "@sudobility/routing": "^0.0.4",
-        "@sudobility/sudojo_lib": "^0.0.226",
-        "@sudobility/sudojo_types": "^1.2.86",
+        "@sudobility/sudojo_lib": "^0.0.227",
+        "@sudobility/sudojo_types": "^1.2.87",
         "@types/react": "~19.3.0",
         "@types/react-dom": "~19.3.0",
         "class-variance-authority": "~0.7.1",
@@ -23,9 +23,9 @@
         "@sudobility/components": "^5.3.79",
         "@sudobility/design": "^1.1.72",
         "@sudobility/routing": "^0.0.4",
-        "@sudobility/sudojo_lib": "^0.0.226",
-        "@sudobility/sudojo_types": "^1.2.86",
-        "@sudobility/types": "^1.11.2",
+        "@sudobility/sudojo_lib": "^0.0.227",
+        "@sudobility/sudojo_types": "^1.2.87",
+        "@sudobility/types": "^1.11.3",
         "react": ">=18.0.0",
         "react-dom": ">=18.0.0",
       },
@@ -322,9 +322,9 @@
 
     "@sudobility/sudojo_client": ["@sudobility/sudojo_client@0.0.172", "https://npm.pkg.github.com/download/@sudobility/sudojo_client/0.0.172/722d82703cd0e1edeadebb458143daa845db0596", { "peerDependencies": { "@sudobility/di": "^1.5.79", "@sudobility/sudojo_types": "^1.2.79", "@sudobility/types": "^1.9.76", "@tanstack/react-query": ">=5.0.0", "react": ">=18.0.0" } }, "sha512-eUJS9A5Pze33sTUAUCgRiyjl8X8o2PDww2+mLOjUJKsBRSgTKdQiqXkGGZHwa9f9+Otgp6Rm+OuLTo6a0/SV6Q=="],
 
-    "@sudobility/sudojo_lib": ["@sudobility/sudojo_lib@0.0.226", "https://npm.pkg.github.com/download/@sudobility/sudojo_lib/0.0.226/e364fd1022ee2be6514cb16043f17079138d08f2", { "peerDependencies": { "@sudobility/di": "^1.5.91", "@sudobility/routing": "^0.0.4", "@sudobility/sudojo_client": "^0.0.183", "@sudobility/sudojo_types": "^1.2.86", "@sudobility/types": "^1.11.2", "@tanstack/react-query": ">=5.0.0", "react": ">=18.0.0", "zustand": ">=5.0.0" } }, "sha512-T0PxpBV6GFHw8/LsWNwLxq2cpx/OHRiLkyqBqAs0na9P77eAen3ty8Qn+NwKk5uFy2GvKIgwT+RUsPhffb1/GA=="],
+    "@sudobility/sudojo_lib": ["@sudobility/sudojo_lib@0.0.227", "https://npm.pkg.github.com/download/@sudobility/sudojo_lib/0.0.227/b71e259381d226d615950f03ed61d089fd4eedc3", { "peerDependencies": { "@sudobility/di": "^1.5.91", "@sudobility/routing": "^0.0.4", "@sudobility/sudojo_client": "^0.0.184", "@sudobility/sudojo_types": "^1.2.87", "@sudobility/types": "^1.11.3", "@tanstack/react-query": ">=5.0.0", "react": ">=18.0.0", "zustand": ">=5.0.0" } }, "sha512-myqqWtdp8eHxyUtombFbvxuJFIf/dG/kK+cvG2ea+sylwFgWfHiVN/bb5nyuJjcEtzW8sVDrw/g6JliHxgEQ8g=="],
 
-    "@sudobility/sudojo_types": ["@sudobility/sudojo_types@1.2.86", "https://npm.pkg.github.com/download/@sudobility/sudojo_types/1.2.86/ab3bf2f95571457c6285aef7e8faacad103a694b", { "peerDependencies": { "@sudobility/types": "^1.11.2" } }, "sha512-gIFCIb0xhUG83GfusArnY7wj4xCnYyoJfZwu60dUC1aw4HKemWWdoWuywIgbCFw+T5mx2hdCuMvjH6x1d935zg=="],
+    "@sudobility/sudojo_types": ["@sudobility/sudojo_types@1.2.87", "https://npm.pkg.github.com/download/@sudobility/sudojo_types/1.2.87/0f234c758ee84f9290a723a29fdd4f9d47fc5fac", { "peerDependencies": { "@sudobility/types": "^1.11.3" } }, "sha512-5j/3qZpPA6V3cjIZt1+lcFU0JYvvjhpu8LrMT110568VBqzwQZ0qVLJa3P6AVnrgozLi7xmXRY2oZGYNfskL0w=="],
 
     "@sudobility/types": ["@sudobility/types@1.11.2", "https://npm.pkg.github.com/download/@sudobility/types/1.11.2/d6d0b1809eaca31ef737646032cc431111b58a49", {}, "sha512-gg+bPtcOGNETDt9oNdjcn7R22EfFWmRxMOhj0ADwulBJ9tJ4NaMaXkrTtkWF+figSDZqmD9a9kodgOHseq8gsQ=="],
 

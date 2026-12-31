@@ -1,102 +1,88 @@
 # @sudobility/sudojo_ui
 
-Shared **web (React DOM)** Sudoku game UI components for Sudojo: a `<canvas>` board renderer with
-hint overlays, number pads, a hint panel, a game timer, a completion celebration, and a responsive
-portrait/landscape layout — plus a `SudokuGame` orchestrator that composes them.
+Sudojo's UI components for web and React Native, built on
+[`@sudobility/ui`](https://github.com/Sudobility/ui).
 
-- **Presentational only.** No data fetching, no game state, no i18n. Consumers own all state (e.g.
-  via `@sudobility/sudojo_lib` hooks like `useSudoku`/`useHint`) and pass **pre-localized** strings
-  in through `labels` / `*Label` props.
-- **Web only.** Uses `<canvas>`, `ResizeObserver`, `window.devicePixelRatio`, CSS container queries,
-  and Tailwind classes. Not React Native compatible (RN apps use a separate package).
-- **ESM-only**, compiled with plain `tsc` (no bundler). Publishes `dist/` only.
-- License: **BUSL-1.1**.
+## Exports
 
-Consumers: `@sudobility/sudojo_app` and `@sudobility/sudojo_extension`. Full per-component props
-reference: [docs/COMPONENTS.md](docs/COMPONENTS.md).
+- Host: `SudojoUiProvider`, `SudojoUiHost` (`texts`, `icons`, `href`,
+  `navigate`, `notify`, `boardFonts`), `useTexts`, `useIcon`, `Icon`,
+  `useNotify`, `useNavigation`; `SudojoTexts`, `DEFAULT_SUDOJO_TEXTS`, `fill`,
+  `plural`, `mergeTexts`; `SudojoIconName`, `DEFAULT_SUDOJO_ICONS`.
+- Board: `SudokuCanvas` — the 9×9 board drawn on `@sudobility/ui/canvas`:
+  digits (numeric, kanji, emoji), pencilmarks, selection, and a solver hint's
+  areas, cells, groups with labels, and links, in four layers so a
+  selection change paints one. `ref.snapshot()` / `onCaptureTarget` give a
+  PNG of the board (`SudokuBoardCapture`).
+- Pads: `SudokuControls` (play: 1–9, notes, erase, undo, auto notes, new,
+  hint; `SudokuPadClassNames`), `EntryControls` (puzzle entry: 1–9, clue
+  count, erase, clear, validate).
+- Hint: `HintPanel`.
+- Game: `SudokuGame` (header, board, pad or hint panel; portrait and
+  landscape), `sudokuGameGeometry`, `GameTimer`, `CompletionCelebration`.
+- Layout: `SudokuLayout` (measures the space), `SudokuLayoutContext`,
+  `useSudokuLayout`.
 
-## Install (into a consumer)
+All components are presentational: game state comes from the app (for
+example `@sudobility/sudojo_lib`'s `useSudoku` / `useHint`).
 
-```bash
-bun add @sudobility/sudojo_ui   # or: npm install @sudobility/sudojo_ui
-```
+## Wiring
 
-The `@sudobility/*` packages are published to **GitHub Packages**, not npmjs.org. A consumer needs an
-`.npmrc` routing the scope there (as this repo's own `.npmrc` does) plus a GitHub token with
-`read:packages`:
+Mount the provider once near the root, then render components with props.
 
-```
-@sudobility:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${YOUR_GH_PACKAGES_READ_TOKEN}
-```
-
-### Peer dependencies
-
-All runtime deps are **peers** (the consumer installs them). React `>=18`, `react-dom` `>=18`,
-`@heroicons/react` `>=2`, and the `@sudobility/*` siblings: `sudojo_lib`, `sudojo_types`,
-`components`, `design`. The `@sudobility/*` peers use `^0.0.x` / exact-patch-style pins, so each
-sibling release requires a matching bump here (automated by the family release script).
-
-## Develop in this repo
-
-```bash
-bun install            # install dev deps (needs GitHub Packages auth, see above)
-bun run typecheck      # tsc --noEmit with tsconfig.json (strict + noUnusedLocals/Parameters)
-bun run build          # tsc -p tsconfig.build.json -> dist/, then scripts/fix-esm-imports.mjs
-bun run build:watch    # build in watch mode (alias: bun run dev)
-bun run clean          # rm -rf dist
-```
-
-Either `bun run <x>` or `npm run <x>` works. There is **no** `test`, `lint`, or `format` script —
-`typecheck` is the only correctness gate, and it is stricter than `build` (the build config turns off
-the unused-symbol checks), so a clean build does not imply a clean typecheck.
-
-The `build` step runs `scripts/fix-esm-imports.mjs` to rewrite `tsc`'s extensionless relative imports
-(emitted under `moduleResolution: "bundler"`) into fully-qualified `./x.js` / `./x/index.js`
-specifiers that Node's native ESM loader accepts.
-
-## Usage sketch
+### Web
 
 ```tsx
-import { SudokuGame } from '@sudobility/sudojo_ui';
+import { SudojoUiProvider } from '@sudobility/sudojo_ui';
 
+<SudojoUiProvider
+  texts={texts}          // built from the app's i18n
+  icons={icons}          // the app's heroicons
+  href={path => `/${lang}${path}`}
+  navigate={navigate}    // React Router
+  notify={(...a) => getInfoService().show(...a)}
+>
+  <App />
+</SudojoUiProvider>
+```
+
+Tailwind `content`: `./node_modules/@sudobility/sudojo_ui/dist/**/*.js`.
+
+### React Native
+
+The same provider, with `navigate` wired to React Navigation. Metro reads
+`src` through the `react-native` export condition; Tailwind `content`:
+`./node_modules/@sudobility/sudojo_ui/src/**/*.{ts,tsx}`. The board needs
+`@sudobility/ui/canvas`'s native peers (`@shopify/react-native-skia`,
+`@sudobility/windows_canvas_rn`). Pass the board's font files as
+`boardFonts={{ regular: require('…/Roboto-Regular.ttf'), bold: …, cjk: … }}`
+(without them the board writes with the device's fonts). On macOS and
+Windows the layout follows a window resize by itself.
+
+### A game
+
+```tsx
 <SudokuGame
-  board={board}
-  selectedIndex={selected}
-  onCellSelect={setSelected}
-  showControls
-  controlsLabels={labels}      // pre-localized
-  isDarkMode={isDark}          // canvas palette is not CSS-driven
-/>;
+  cells={board.cells}
+  selectedIndex={selectedIndex}
+  isCompleted={isCompleted}
+  progress={progress}
+  elapsedRef={elapsedRef}
+  onCellSelect={selectCell}
+  onInput={input}
+  onErase={erase}
+  onUndo={undo}
+  onTogglePencilMode={togglePencilMode}
+  isDarkMode={isDark}
+/>
 ```
 
-`SudokuGame` needs a **sized** parent (see Styling). Lower-level pieces (`SudokuCanvas`,
-`SudokuControls`, `EntryControls`, `HintPanel`, `GameTimer`, `CompletionCelebration`,
-`SudokuLayout`) are exported for direct use.
+`SudokuGame` measures itself; its parent needs a definite height, or pass
+`layout='auto'`. A lone board: `<SudokuLayout fit='width'><SudokuCanvas … />
+</SudokuLayout>`, or `<SudokuCanvas size={320} … />`.
 
-## Styling
+## Development
 
-- **No CSS is shipped.** DOM chrome uses Tailwind classes that the **consumer** must generate. Both
-  consumers' `tailwind.config.js` scan `'../sudojo_ui/src/**/*.{ts,tsx}'` — the sibling source
-  **checkout**, not `node_modules` — so new classes only appear in a consumer build when this repo is
-  checked out next to it.
-- DOM chrome uses `@sudobility/design` semantic color tokens (e.g. `text-warning`, `bg-muted`), which
-  flip light/dark via the consumer's CSS variables.
-- The **canvas ignores CSS/Tailwind theme** — it uses `sudojo_lib`'s hard-coded palette, so dark mode
-  must be passed as the `isDarkMode` prop.
-
-## Project layout
-
-```
-src/
-  index.ts              # Public barrel — every export must be listed here
-  components/           # One component per file, default export
-  _ts6_globals.d.ts     # Explicit ambient type refs for TS6/7
-tsconfig.json           # Strict; used by typecheck
-tsconfig.build.json     # Extends it; relaxes unused checks, keeps comments for .d.ts JSDoc
-scripts/fix-esm-imports.mjs   # Post-build ESM specifier rewrite
-docs/COMPONENTS.md      # Per-component props reference
-.github/workflows/ci-cd.yml   # Delegates to johnqh/workflows unified CI/CD
-```
-
-See [CLAUDE.md](CLAUDE.md) for architecture notes, the hint-rendering contract, and gotchas.
+    bun install
+    bun run verify
+    ~/projects/ui/scripts/dev-sync.sh . ../<app>   # try it in an app before a release

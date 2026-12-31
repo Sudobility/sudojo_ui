@@ -1,146 +1,191 @@
-# CLAUDE.md
+# sudojo_ui
 
-> **Git policy — never auto-commit or auto-push.** Leave your work in the working tree.
-> Run `git commit`, `git push`, `gh pr create`, or `scripts/push_all.sh` **only when the user
-> explicitly asks in that turn**. Approval for an earlier change does not carry forward, and
-> finishing a task is not permission to commit it.
+> **Git policy — never auto-commit or auto-push.** Run `git commit`, `git push`,
+> or publish only when the user explicitly asks in that turn.
 
-Context for AI assistants working on this codebase. See `README.md` for the overview and
-`docs/COMPONENTS.md` for the per-component props reference.
+Sudojo's presentational UI for its web and React Native apps, from one
+source: the Sudoku board, the number pads, the hint panel, the timer, the
+confetti and the game layout. The apps keep routing, data fetching, auth,
+game state (`@sudobility/sudojo_lib` hooks) and platform glue, and render
+these components with props. Conventions shared by every product `_ui`
+library: `~/projects/ui/docs/product-ui-conventions.md`
+(`node ~/projects/ui/scripts/check-product-ui.mjs .` checks them).
 
-## What it is
+- **Import UI only from `@sudobility/ui` subpaths.** No `react-dom`,
+  `react-native`, platform packages, DOM elements, `window`/`navigator`,
+  routers, i18n, auth, Firebase or DI; lint enforces it. The contract types
+  (`~/projects/ui/src/<subpath>/contract.ts`) are what both platforms accept,
+  so a typecheck here is the check for both. Need something the contract
+  lacks? Add it to `@sudobility/components` and `@sudobility/components-rn`
+  and regenerate the contract in `ui`. **This library is fully shared: it
+  has no `src/platform`, `src/native` or `src/web`, and no file with a
+  platform suffix.** Where the platforms differ, branch on `UI_PLATFORM` in
+  the same file; what only an app can give (font files, the window's size)
+  comes through the provider.
+- **Host services come through `SudojoUiProvider`** (`src/host.tsx`):
+  `texts` (English defaults in `src/texts.ts`, the app maps its i18n onto
+  them), `icons` (names in `src/icons.tsx`; the contract has no pencil,
+  backspace, undo, light bulb or reload icon, so those defaults are glyphs
+  and the apps pass their own), `href`/`navigate`, `notify`, and one that
+  only a React Native app passes: `boardFonts` (the board's font files, as
+  its bundler gives them). Domain actions are ordinary props (`onInput`,
+  `onHint`).
+- Components read `useTexts()`, `useIcon()`/`<Icon>`; never hard-code a
+  user-facing string. Hint titles and step text are the solver's, localised
+  by the app and passed as props.
+- Colours are the theme's semantic classes. Two deliberate exceptions, both
+  drawn on a canvas, which does not see the theme: the board uses
+  sudojo_lib's palette (`getColorPalette(isDarkMode)` — pass `isDarkMode`),
+  and the confetti its own literal colours. The pad's key colours can be
+  replaced by the app (`padClassNames`).
+- Source lives in `src/<area>/` folders, re-exported from `src/index.ts`.
+  Tests live in `tests/<area>.test.tsx` and render through
+  `tests/render.tsx`'s `renderWithHost`.
+- Build is plain `tsc`; styling is Tailwind class names the host compiles
+  (web apps scan `dist`, React Native apps scan `src` through the
+  `react-native` export condition).
+- Before a release, test against sibling working trees with
+  `~/projects/ui/scripts/dev-sync.sh . ../<app>`. Never copy a dev-sync
+  script into this repo.
 
-`@sudobility/sudojo_ui` is the shared **web (React DOM)** Sudoku game UI for Sudojo: a canvas board
-renderer with hint overlays, number pads, hint panel, timer, confetti, and a responsive
-portrait/landscape layout.
+    bun run test:unit   # vitest (never `bun test`)
+    bun run verify
 
-- **Presentational only** — no data fetching, no game state, no i18n. Consumers own state (via
-  `@sudobility/sudojo_lib` hooks such as `useSudoku`/`useHint`) and pass **pre-localized strings** in
-  through `labels` / `*Label` props.
-- ESM-only, compiled with plain `tsc` (no bundler). Ships `dist/` only. License BUSL-1.1.
-- No tests, lint config, or Storybook. `typecheck` is the only correctness gate.
+## The board is one file, four layers
 
-## Stack & commands
+`src/board/SudokuCanvas.tsx` draws the board through `@sudobility/ui/canvas`
+(`<LayeredCanvas layers>`): the same calls reach the browser's canvas, Skia
+(iOS, Android, macOS) and Direct2D (Windows). There is no `.web` / `.native`
+/ `.windows` board.
 
-TypeScript (pinned `~6.0.3`; tsconfig uses `ignoreDeprecations: "6.0"` and `_ts6_globals.d.ts` for
-TS6/7). React 19 for dev, React `>=18` as peer. Deps install with **Bun** (`bun.lock`; there is **no**
-`package-lock.json`). Either `bun run <x>` or `npm run <x>` works.
+Draw order: background → cell fills (20% while a hint shows) → cell borders
+(30% while a hint shows) → house outlines (conflict hints only) → group fills
+(20%) and 3px outer outlines → tint under a wrong emoji digit → digits and
+pencilmarks → group labels (rounded tag, clipped, stacked when two groups
+start in one cell) → links (purple; weak dashed 5/5; none in a conflict hint)
+→ 1px grid and outer border. The hint is converted once by sudojo_lib's
+`convertSolverHintStep`; no conversion logic lives here.
 
-| Command | What it does |
-|---------|--------------|
-| `bun install` | Install deps (needs GitHub Packages auth for `@sudobility/*`, see `.npmrc`) |
-| `bun run typecheck` | `tsc --noEmit` with `tsconfig.json` (strict + `noUnusedLocals/Parameters`) |
-| `bun run build` | `tsc -p tsconfig.build.json` → `dist/`, then `node scripts/fix-esm-imports.mjs` |
-| `bun run build:watch` / `bun run dev` | Build in watch mode (`dev` is an alias) |
-| `bun run clean` | `rm -rf dist` |
-| `prepublishOnly` | `clean && build` (runs automatically on publish) |
+That order is cut into four layers (`BOARD_LAYERS`, bottom first), each a
+function of its own (`BOARD_LAYER_DRAW`) and a declarative `draw` of the
+layered canvas:
 
-`typecheck` is **stricter** than `build` (the build config turns off the unused-symbol checks and
-keeps comments for `.d.ts` JSDoc), so a clean build does not imply a clean typecheck.
-`scripts/fix-esm-imports.mjs` rewrites `tsc`'s extensionless `bundler`-resolution imports to
-fully-qualified `./x.js` / `./x/index.js` so Node's native ESM loader can resolve them.
+| Layer | Holds | Painted again when |
+|---|---|---|
+| `under` | background, cell fills and borders (selection, same-digit highlight, hint cells), house outlines, group fills and outlines, wrong-emoji tint | the selection, the hint, a cell's colours, the theme or the size changes |
+| `digits` | digits and pencilmarks, on a see-through surface | a digit, a pencilmark, a text colour, the digit style, the fonts, the theme or the size changes |
+| `over` | group labels and links | the hint changes (and, with links, which cells hold a digit) |
+| `grid` | the 1px grid and outer border | the theme or the size changes |
 
-## Release / Publish (document only — do not run)
+The cut follows the order exactly (the links lie over the digits and under
+the grid, so digits and grid cannot share a layer), so the picture is what
+one pass draws: `drawSudokuBoard(ctx, scene)` is the four functions in order
+on one surface, and `tests/board.test.tsx` checks they are the same calls.
+A layer is painted when its `draw` function is new. `states` is a new array
+on every selection change, so each layer's scene is kept (`useKept`) while a
+signature of what that layer shows is unchanged: moving the selection paints
+`under` alone. Add an input to a layer → add it to that layer's signature.
 
-- `.github/workflows/ci-cd.yml` delegates to `johnqh/workflows/.github/workflows/unified-cicd.yml@main`
-  with `publish-target: github` on push/PR to `main` **and** `develop`: install (bun) → `typecheck` →
-  lint/test (skipped, no scripts) → `build`. On a push it publishes to **GitHub Packages** (via
-  `GITHUB_TOKEN`) when the `package.json` `version` is not already published.
-- Family release: `../sudojo_app/scripts/push_all.sh` (sources `../workflows/scripts/push_projects.sh`)
-  upgrades `@sudobility/*` deps, bumps the version, commits, pushes, and waits for the registry before
-  the next project. Order: `sudojo_types → sudojo_ocr → sudojo_api → sudojo_client → sudojo_lib →
-  **sudojo_ui** → sudojo_app → sudojo_app_rn → sudojo_extension → sudojo_bot`.
+`ref.snapshot()` and `onCaptureTarget(target)` → `target.snapshot()` give a
+PNG data URL of all layers composited (`null` on Windows, which cannot read
+pixels back). That is the one way to take the board's picture on every
+platform; nothing hands out an element or a view.
 
-## Exports (`src/index.ts`) — the public barrel
+What the board keeps per platform, as `UI_PLATFORM` branches
+(`tests/restore.test.tsx` for the web, `tests/native.test.tsx` for the React
+Native branches, and `sudojo_app_rn/src/config/__tests__/sudojoUi.test.tsx`
+on the real React Native components):
 
-Every export must be listed in `src/index.ts`; each component is one file with a default export.
+- **Fonts** (`src/board/boardFonts.ts` `useBoardFonts`, `scene.fonts`): the
+  web writes with the device's fonts, a digit 60% of its cell. React Native
+  loads the host's `boardFonts` files with `useCanvasFont` (Roboto regular
+  and bold for digits, Noto Sans JP for kanji digits and, in kanji and emoji
+  mode, group labels; the 9.5 MB CJK file loads only then), a digit 55% of
+  its cell; until a file has loaded, without files from the host, and on
+  Windows always, the device's fonts. Emoji digits are the system's colour
+  emoji everywhere. The font files are the app's (`sudojo_app_rn/assets/fonts`):
+  a `require` of a font in shared code would reach the web bundle.
+- **React Native only**: a 1pt margin around the grid (the canvas is the
+  board's size + 2, so a thick stroke on the edge is not cut; every layer is
+  moved in by it and presses are mapped past it), the board centred in its
+  parent, and a `conflict` link outside a conflict hint drawn red, dashed 4/3
+  (`scene.conflictLinks`; purple and solid on the web).
+- **`staticRender`** (iOS and Android; ignored elsewhere): the board is
+  drawn once by the live canvas, its `ref.snapshot()` kept in
+  `src/board/boardImageCache.ts` (in memory, 200 boards, keyed by cells,
+  hint, selection, theme, digit style and size) and shown with the contract's
+  `Image`, with no presses. A board already drawn this session shows its
+  picture on the first render. If no picture can be made the live canvas
+  stays. Bump `RENDER_VERSION` there when the drawing changes.
 
-| Export | Purpose |
-|--------|---------|
-| `SudokuCanvas` (memo) | `<canvas>` 9×9 board: digits, pencilmarks, selection, hint areas/cells/links/groups |
-| `SudokuControls` + `…Props`, `…Labels` | Play number pad + pencil/erase/undo/auto-pencil/new-game/hint (portrait 5-col, landscape 3-col) |
-| `EntryControls` + `…Props`, `…Labels` | Puzzle-entry pad: 1–9, clue count, erase/clear/validate (`minClues` default `MIN_CLUES`) |
-| `HintPanel` + `…Props` | Hint title/heading/text/action summary + Prev/Next/Apply/✕ |
-| `GameTimer` + `…Props` | Reads seconds from a ref, re-renders itself once per second |
-| `CompletionCelebration` + `…Props` | Fixed full-screen confetti (3 s), then `onComplete` |
-| `SudokuLayout` | Size container (`container-type: size`) + ResizeObserver → layout context |
-| `SudokuLayoutContext`, `useSudokuLayout`, `SudokuLayoutContextValue` | `{ isLandscape, availableWidth, availableHeight }` |
-| `SudokuGame` (memo) + `SudokuGameProps` | Orchestrator composing all of the above |
+Translucent colours: never append an alpha suffix to a palette colour (they
+are 8-digit hex already); use `globalAlpha` inside `save()` / `restore()`.
 
-`useSudokuLayout` is the only hook. `SudokuCanvasProps` / `SudokuLayoutProps` are **not exported** —
-use `React.ComponentProps<typeof SudokuCanvas>`.
+## What replaced the platform pairs
 
-`SudokuGame` composes everything: `layout: 'fixed'` (default, wraps itself in `SudokuLayout`) or
-`'auto'` (normal flow); plus `readOnly`, `renderHintPanel`, `header`/`headerCenter`/`showProgress`,
-`belowBoard`, `hideControlsWhenCompleted`, `boardSizing` (`'width'` default | `'fill'`).
+The library had seven pairs under `src/platform/`; each is now shared code.
 
-## Dependencies
+| Was | Now |
+|---|---|
+| `SudokuLayout` | `src/game/SudokuLayout.tsx`: `Box onResize`. Branches: the web renders its content before the first measurement (space 0) and is landscape from 1.5; React Native renders once measured and is landscape from 1.2. macOS and Windows do not tell a view its new size when the window is resized: there, when the window's size changes (`useWindowSize`), the box is asked for its size 32 ms later (`Box handle` → `measure()`). The host passes nothing for it. |
+| `SudokuFrame` | `src/game/SudokuFrame.tsx`: `Box dynamicStyle` (width, height, maxWidth) and `onResize` for `onHeight`. |
+| `BoardCapture` | `target.snapshot()` (above). The box around the board stays for its layout. |
+| `BoardFonts` | `useBoardFonts` with `useCanvasFont` and the host's `boardFonts`. |
+| `BoardImage` | the contract's `Image`. |
+| `TextDirection` | in `HintPanel`: `Box dir` on React Native, nothing on the web (the document has the direction). |
+| `ConfettiArea` | in `CompletionCelebration`: `Box fixed`; the web measures it (`onResize`: the window), React Native is given the size. |
 
-All runtime deps are **peers** (duplicated in devDependencies for local builds). Current pins:
+Other `UI_PLATFORM` branches (same file, values only): the pad (`SudokuControls`:
+6pt gaps, 28pt landscape digits, medium 12pt labels, a spinner in the hint
+key while loading, keys dim while pressed on React Native; `select-none`,
+`transition-colors`, `disabled:cursor-not-allowed` on the web), the entry
+pad's digit keys, the timer (16pt and the true time on the first render on
+React Native; 14px and `0:00` first on the web), the hint panel (80pt
+buttons, muted `✕` on React Native; `select-none` on the web), the progress
+badge's tint, `sudokuGameGeometry`'s numbers and where `SudokuGame` puts the
+completion message (with the header on the web; under the board in
+portrait and over the board row in landscape on React Native).
 
-- `@sudobility/sudojo_lib ^0.0.220` — `presentBoard`, `getColorPalette`, `themeColorToCSS`,
-  `convertSolverHintStep`, `isConflictHintStep`, `computeSelectedDigitCells`, `displayDigit`,
-  `formatTime`, `MIN_CLUES`; types `SudokuCell`, `DigitDisplay`, `HintArea`.
-- `@sudobility/sudojo_types ^1.2.80` — `SolverHintStep` (type-only).
-- `@sudobility/components ^5.3.64` — `Button`, `Text` (HintPanel, EntryControls).
-- `@sudobility/design ^1.1.69` — **not imported**; its Tailwind preset supplies semantic color tokens.
-- `@heroicons/react >=2`, `react`/`react-dom >=18` — icons, React.
+Known gaps in the contract (worked around or accepted here, to fix in
+`@sudobility/components` / `-rn` and `ui`):
 
-`^0.0.x` pins the sibling to that **exact** patch, so every `sudojo_lib` release needs a matching peer
-bump here (the release script does this). Consumers `sudojo_app` and `sudojo_extension` both depend on
-`^0.0.93`; `sudojo_app_rn` does **not** use this package.
-
-## Platform & styling
-
-- **Web only.** `<canvas>`, `ResizeObserver`, `window.devicePixelRatio`, CSS container queries
-  (`cqw`/`cqh`), Tailwind `className`s. Not React Native compatible.
-- **No CSS is shipped.** Components use Tailwind classes the consumer must generate. Both consumers'
-  `tailwind.config.js` scan `'../sudojo_ui/src/**/*.{ts,tsx}'` (the sibling **checkout**, not
-  `node_modules`) — new classes only appear in a consumer build if this repo is checked out next to it.
-- DOM chrome uses `@sudobility/design` semantic tokens (`bg-primary/10`, `text-warning`, `bg-muted`,
-  `border-l-primary`, …), which flip light/dark via the consumer's CSS variables.
-- The **canvas does not see CSS/Tailwind theme**: it uses `sudojo_lib`'s hard-coded Apple-style palette
-  (`getColorPalette(isDarkMode)`); dark mode must be passed as the `isDarkMode` prop.
-- Confetti colors in `CompletionCelebration` are intentional literal hex values.
-- Digits render as `numeric | kanji | emojis` via `digitDisplay` (`SudokuCanvas`, `SudokuControls`;
-  `EntryControls` is always numeric).
-
-## Hint rendering contract
-
-Input is one `SolverHintStep` from `sudojo_types` (spec: `../sudojo_solver/docs/HINT.md`).
-`SudokuCanvas` converts it once with `sudojo_lib`'s `convertSolverHintStep()` (shared with the RN
-canvas): `row*9+column` indices, `select`/`unselect` `"0"` → `null`, digit strings → `number[]`, links
-and groups converted, colors validated by `solverColorToSudokuColor` — only blue/green/yellow/orange/red
-map; anything else (gray/white/black/clear) is `null` and falls back to presenter defaults. **No
-conversion logic lives in this repo.**
-
-Draw order: background → cell fills (20% alpha while a hint is shown) → cell borders (30% alpha) →
-house outlines (conflict hints only) → group fill (20% via `globalAlpha`) + 3px outline →
-digits/pencilmarks → group labels → links (purple; weak = dashed 5/5) → 1px grid.
-
-A step is a **conflict hint** if any link has `type: 'conflict'` (`isConflictHintStep`): its `areas`
-are outlined (2px) and conflict links are **not drawn** (orange source digits carry the meaning) —
-`draw()` filters them out, so `drawLinks` has no conflict style.
+- None at the moment. (Round 3 of the contract closed the two this list
+  held: `useWindowSize` and `Box handle` replaced the host's `windowSize`
+  and the remounted probe; `Image fadeDuration={0}` stops a `staticRender`
+  picture fading in on Android, and a React Native image with an `alt` now
+  has the image role.)
 
 ## Gotchas
 
-- Every component needs a parent with a **definite size**. `SudokuLayout` is `flex-1 min-h-0` with
-  `container-type: size`; `SudokuGame` widths use `cqw/cqh`, so a height-less parent collapses it. Use
-  `SudokuGame layout="auto"` in a scrolling, height-less parent. Landscape = `width >= 1.5 × height`.
-- `useSudokuLayout()` outside `SudokuLayout` silently returns `{ isLandscape: false, 0, 0 }`.
-- `SudokuCanvas` sizes itself to `min(containerWidth, containerHeight)`; passing `className`
-  **replaces** the default `w-full aspect-square max-w-[500px] mx-auto`. Input is click-only.
-- `SudokuCanvas` `onCanvasRef` is an effect dependency — pass a stable callback or it fires
-  `null`→canvas on every render.
-- `SudokuGame` renders `HintPanel` only when `hint`, `hintTitle`, `hintLabels` **and** all four
-  `onHint{Next,Previous,Apply,Dismiss}` are set; `SudokuControls` only when `showControls` and
-  `controlsLabels` are set. Missing props render nothing, with no error.
-- `SudokuControls` renders an empty grid cell when `onAutoPencil` / `onNewGame` / `onHint` is omitted.
-- `EntryControls` decides Validate from `canValidate` when passed, else `clueCount >= minClues`
-  (default `MIN_CLUES`). It is always disabled while `isValidating`.
-- `sudojo_lib` palette colors are mostly 8-digit hex (`#AF52DEFF`). Never build a translucent canvas
-  color by appending an alpha suffix — canvas silently ignores an invalid color and keeps the previous
-  `fillStyle`. Use `ctx.globalAlpha` inside `save()`/`restore()`.
-- `CompletionCelebration` keeps `onComplete` in a ref (inline callback is fine). Its effect is keyed on
-  `show` only: one 3 s run per `false → true`; `onComplete` fires once at the end; `show` turning false
-  early (or unmount) cancels the run without calling it.
+- `SudokuGame` wraps itself in `SudokuLayout`: with `layout='fixed'` (the
+  default) its parent needs a definite height; use `layout='auto'` in a
+  scrolling parent. Nothing renders until the space is measured.
+- `SudokuCanvas` takes `size`, or without it the enclosing `SudokuLayout`'s
+  measurement. Outside a layout and without a size it renders nothing.
+- `onCaptureTarget` / `onBoardCaptureTarget` are effect dependencies: pass a
+  stable function. The target is handed out once the board has a size, and
+  is the same object while the board is shown.
+- `SudokuControls` leaves an empty cell when `onAutoPencil` / `onNewGame` /
+  `onHint` is omitted, so the grid keeps its shape.
+- `CompletionCelebration` covers the window on the web; on React Native it
+  fills its nearest `relative` ancestor and needs that box's `width` /
+  `height` as numbers (the web ignores them).
+- In landscape the board keeps its size when the completion message is
+  shown, on both platforms (owner's decision, 2026-12-30; the web always
+  did). `sudokuGameGeometry`'s `aboveBoardHeight` is not used by
+  `SudokuGame`.
+- The hint panel's close button is the host's `close` icon, by default the
+  glyph `✕`. The web hosts pass a bare `✕` (the glyph is a `Text`); the
+  React Native host passes none.
+- The library ships no font files. A React Native app requires its own and
+  passes them as `boardFonts`; its Jest needs font files treated as assets
+  (`sudojo_app_rn/jest.config.js`).
+- A layer is painted when its `draw` changes identity: keep scene inputs
+  memoised, and keep the layer signatures in `SudokuCanvas` complete.
+- The web lays each layer's `<canvas>` in a `div` with the board's label and
+  `role='img'`; presses and `testID` are on that `div`.
+- `tests/native.test.tsx` and `tests/desktop.test.tsx` mock `UI_PLATFORM`
+  (a phone, macOS) over the web components: they check this library's
+  branches, not React Native's rendering.
+- `@sudobility/sudojo_lib` is a `>=` peer. `sudojo_extension` also consumes
+  this package (the web build), with its own `SudojoUiHost`.
